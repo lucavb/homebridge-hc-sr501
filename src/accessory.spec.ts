@@ -103,6 +103,173 @@ describe('HcSr501Accessory', () => {
         expect(motionSensorService.getCharacteristic().updateValue).toHaveBeenCalledWith(false);
     });
 
+    it('holds motion after the input goes inactive and exposes the hold on GET', () => {
+        vi.useFakeTimers();
+        try {
+            const { api } = createFakeApi();
+            const { accessory, motionSensorService } = createFakeAccessory('Hallway', sensorUuid('Hallway', 17));
+            new HcSr501Accessory(createFakeLog(), sensor({ holdSeconds: 5 }), accessory, api);
+
+            const gpio = gpioInstances[0]!;
+            const watchCallback = gpio.watch.mock.calls[0]?.[0];
+            const getHandler = motionSensorService.characteristic.onGet.mock.calls[0]?.[0];
+            gpio.readSync.mockReturnValue(1);
+            watchCallback(null, 1);
+            gpio.readSync.mockReturnValue(0);
+            watchCallback(null, 0);
+            expect(getHandler()).toBe(true);
+            expect(motionSensorService.characteristic.updateValue).not.toHaveBeenCalledWith(false);
+            vi.advanceTimersByTime(5000);
+            expect(motionSensorService.characteristic.updateValue).toHaveBeenLastCalledWith(false);
+            expect(getHandler()).toBe(false);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('restarts the hold after renewed motion with inverted GPIO', () => {
+        vi.useFakeTimers();
+        try {
+            const { api } = createFakeApi();
+            const { accessory, motionSensorService } = createFakeAccessory('Hallway', sensorUuid('Hallway', 17));
+            new HcSr501Accessory(createFakeLog(), sensor({ holdSeconds: 5, invert: true }), accessory, api);
+            const gpio = gpioInstances[0]!;
+            const watch = gpio.watch.mock.calls[0]?.[0];
+            const get = motionSensorService.characteristic.onGet.mock.calls[0]?.[0];
+            gpio.readSync.mockReturnValue(0);
+            watch(null, 0);
+            gpio.readSync.mockReturnValue(1);
+            watch(null, 1);
+            vi.advanceTimersByTime(4000);
+            gpio.readSync.mockReturnValue(0);
+            watch(null, 0);
+            vi.advanceTimersByTime(2000);
+            expect(motionSensorService.characteristic.updateValue).not.toHaveBeenCalledWith(false);
+            gpio.readSync.mockReturnValue(1);
+            watch(null, 1);
+            vi.advanceTimersByTime(4999);
+            expect(get()).toBe(true);
+            vi.advanceTimersByTime(1);
+            expect(motionSensorService.characteristic.updateValue).toHaveBeenLastCalledWith(false);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('checks the GPIO again before clearing an expired hold', () => {
+        vi.useFakeTimers();
+        try {
+            const { api } = createFakeApi();
+            const { accessory, motionSensorService } = createFakeAccessory('Hallway', sensorUuid('Hallway', 17));
+            new HcSr501Accessory(createFakeLog(), sensor({ holdSeconds: 5 }), accessory, api);
+            const gpio = gpioInstances[0]!;
+            const watch = gpio.watch.mock.calls[0]?.[0];
+            watch(null, 1);
+            watch(null, 0);
+            gpio.readSync.mockReturnValue(1);
+            vi.advanceTimersByTime(5000);
+            expect(motionSensorService.characteristic.updateValue).toHaveBeenLastCalledWith(true);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it.each([false, true])('rejects a native -1 at GET and hold expiry (invert=%s)', (invert) => {
+        vi.useFakeTimers();
+        try {
+            const { api } = createFakeApi();
+            const { accessory, motionSensorService } = createFakeAccessory('Hallway', sensorUuid('Hallway', 17));
+            const log = createFakeLog();
+            new HcSr501Accessory(log, sensor({ holdSeconds: 5, invert }), accessory, api);
+            const gpio = gpioInstances[0]!;
+            const watch = gpio.watch.mock.calls[0]?.[0];
+            watch(null, invert ? 0 : 1);
+            watch(null, invert ? 1 : 0);
+            gpio.readSync.mockReturnValue(-1);
+            const get = motionSensorService.characteristic.onGet.mock.calls[0]?.[0];
+            expect(() => get()).toThrow();
+            vi.advanceTimersByTime(5000);
+            expect(motionSensorService.characteristic.updateValue).not.toHaveBeenCalledWith(false);
+            expect(log.error).toHaveBeenCalled();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it.each(['invalid', 'throw'])(
+        'retries %s expiry failures and publishes recovery without another edge',
+        (failure) => {
+            vi.useFakeTimers();
+            try {
+                const { api } = createFakeApi();
+                const { accessory, motionSensorService } = createFakeAccessory('Hallway', sensorUuid('Hallway', 17));
+                const handler = new HcSr501Accessory(createFakeLog(), sensor({ holdSeconds: 5 }), accessory, api);
+                const gpio = gpioInstances[0]!;
+                const watch = gpio.watch.mock.calls[0]?.[0];
+                watch(null, 1);
+                watch(null, 0);
+                if (failure === 'throw') {
+                    gpio.readSync.mockImplementation(() => {
+                        throw new Error('read failed');
+                    });
+                } else {
+                    gpio.readSync.mockReturnValue(-1);
+                }
+                vi.advanceTimersByTime(35000);
+                expect(motionSensorService.characteristic.updateValue).not.toHaveBeenCalledWith(false);
+                expect(vi.getTimerCount()).toBe(1);
+                gpio.readSync.mockReturnValue(0);
+                vi.advanceTimersByTime(30000);
+                expect(motionSensorService.characteristic.updateValue).toHaveBeenLastCalledWith(false);
+                expect(vi.getTimerCount()).toBe(0);
+                void handler.shutdown();
+            } finally {
+                vi.useRealTimers();
+            }
+        },
+    );
+
+    it('does not clear motion when the expiry read fails', () => {
+        vi.useFakeTimers();
+        try {
+            const { api } = createFakeApi();
+            const { accessory, motionSensorService } = createFakeAccessory('Hallway', sensorUuid('Hallway', 17));
+            const log = createFakeLog();
+            new HcSr501Accessory(log, sensor({ holdSeconds: 5 }), accessory, api);
+            const gpio = gpioInstances[0]!;
+            gpio.watch.mock.calls[0]?.[0](null, 1);
+            gpio.watch.mock.calls[0]?.[0](null, 0);
+            gpio.readSync.mockImplementation(() => {
+                throw new Error('read failed');
+            });
+            vi.advanceTimersByTime(5000);
+            expect(motionSensorService.characteristic.updateValue).not.toHaveBeenCalledWith(false);
+            expect(log.error).toHaveBeenCalledWith(expect.stringContaining('read failed'));
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('cancels the hold and ignores late GPIO callbacks on shutdown', async () => {
+        vi.useFakeTimers();
+        try {
+            const { api } = createFakeApi();
+            const { accessory, motionSensorService } = createFakeAccessory('Hallway', sensorUuid('Hallway', 17));
+            const handler = new HcSr501Accessory(createFakeLog(), sensor({ holdSeconds: 5 }), accessory, api);
+            const watch = gpioInstances[0]!.watch.mock.calls[0]?.[0];
+            watch(null, 1);
+            watch(null, 0);
+            expect(vi.getTimerCount()).toBe(1);
+            motionSensorService.characteristic.updateValue.mockClear();
+            await handler.shutdown();
+            watch(null, 1);
+            vi.advanceTimersByTime(5000);
+            expect(motionSensorService.characteristic.updateValue).not.toHaveBeenCalled();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('inverts the signal when configured', () => {
         const { api } = createFakeApi();
         const { accessory, motionSensorService } = createFakeAccessory('Hallway', sensorUuid('Hallway', 17));

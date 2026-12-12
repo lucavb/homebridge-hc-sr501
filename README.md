@@ -47,13 +47,18 @@ Add the platform to your Homebridge `config.json`:
 
 Each sensor supports the following options:
 
-| Key    | Required | Description                                                                |
-| ------ | -------- | -------------------------------------------------------------------------- |
-| name   | Yes      | The name of this sensor. This will appear in your HomeKit app.             |
-| pin    | Yes      | The GPIO pin (BCM numbering) the motion sensor is connected to.            |
-| model  | No       | Overrides the model shown in the HomeKit accessory information.            |
-| serial | No       | Overrides the serial number shown in the HomeKit accessory information.    |
-| invert | No       | Set to `true` if your sensor outputs `LOW` on motion. Defaults to `false`. |
+| Key         | Required | Description                                                                                        |
+| ----------- | -------- | -------------------------------------------------------------------------------------------------- |
+| name        | Yes      | The name of this sensor. This will appear in your HomeKit app.                                     |
+| pin         | Yes      | The GPIO pin (BCM numbering) the motion sensor is connected to.                                    |
+| model       | No       | Overrides the model shown in the HomeKit accessory information.                                    |
+| serial      | No       | Overrides the serial number shown in the HomeKit accessory information.                            |
+| invert      | No       | Set to `true` if your sensor outputs `LOW` on motion. Defaults to `false`.                         |
+| holdSeconds | No       | Whole seconds to hold motion after the input becomes inactive (0–86400). Defaults to 0 (disabled). |
+
+The hold starts when an observed active input becomes inactive and is restarted after renewed motion. An inactive callback during a hold also restarts it conservatively: the GPIO library may have coalesced an intervening active event. This can extend the hold even if the input did not change. With a nonzero hold, the plugin samples and reports the input at startup; inactive-only samples do not create motion. An active callback without a pending hold or retry is published, then the current input is sampled once; if inactive, a full hold starts. A pending hold or retry keeps its deadline. This one-shot check is not continuous polling and cannot recover a fall missed after it reads active. The library does not provide edge timestamps, so delayed or missed callbacks and pulses it does not deliver cannot always be reconstructed; in particular, a hold may expire before a delayed callback is delivered. The hold is in memory and does not survive a Homebridge restart. It extends reported motion; it does not filter false triggers from the sensor.
+
+If a GPIO read fails, the plugin does not invent a state. A pending hold or startup sample is retried every 30 seconds until a read succeeds or the accessory is stopped; GET requests report the read error in the meantime. If startup has not yielded a valid reading, a first inactive callback clears a cached active value without starting a hold, while the retry remains scheduled. A callback may be a delayed sample rather than the current input, so the later read can correct it. After an expired hold's read fails, a successful inactive GET clears the hold without waiting for the next retry.
 
 ### Migrating from v1.x
 

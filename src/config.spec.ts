@@ -19,6 +19,21 @@ const validConfig = {
 };
 
 describe('PlatformOptions', () => {
+    it('validates the optional hold duration in whole seconds', () => {
+        for (const holdSeconds of [0, 5, 86400]) {
+            const options = new PlatformOptions({
+                ...validConfig,
+                sensors: [{ name: 'Hallway', pin: 17, holdSeconds }],
+            });
+            expect(options.sensors[0]?.holdSeconds).toBe(holdSeconds);
+        }
+        for (const holdSeconds of [-1, 0.5, 86401, '5']) {
+            expect(
+                () => new PlatformOptions({ ...validConfig, sensors: [{ name: 'Hallway', pin: 17, holdSeconds }] }),
+            ).toThrow();
+        }
+    });
+
     it('parses a valid platform configuration', () => {
         const options = new PlatformOptions(validConfig);
 
@@ -171,6 +186,11 @@ describe('buildSensorUuid', () => {
 });
 
 describe('sensorRuntimeConfigEqual', () => {
+    it('compares hold duration as runtime configuration', () => {
+        expect(sensorRuntimeConfigEqual({ name: 'a', pin: 17 }, { name: 'a', pin: 17, holdSeconds: 0 })).toBe(true);
+        expect(sensorRuntimeConfigEqual({ name: 'a', pin: 17 }, { name: 'a', pin: 17, holdSeconds: 5 })).toBe(false);
+    });
+
     it('treats missing invert as false', () => {
         expect(sensorRuntimeConfigEqual({ name: 'a', pin: 17 }, { name: 'a', pin: 17, invert: false })).toBe(true);
     });

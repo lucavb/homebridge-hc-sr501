@@ -58,6 +58,14 @@
                             "title": "Invert Signal",
                             "description": "Set to true if your sensor outputs LOW on motion.",
                             "default": false
+                        },
+                        "holdSeconds": {
+                            "type": "integer",
+                            "title": "Motion hold time (seconds)",
+                            "description": "Keep motion active for this long after the sensor becomes inactive. Set to 0 to disable.",
+                            "minimum": 0,
+                            "maximum": 86400,
+                            "default": 0
                         }
                     },
                     "required": ["name", "pin"]

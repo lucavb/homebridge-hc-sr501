@@ -16,6 +16,7 @@ const sensorConfigSchema = z.preprocess(
         model: z.string().optional(),
         serial: z.string().optional(),
         invert: z.boolean().optional(),
+        holdSeconds: z.number().int().min(0).max(86400).optional(),
     }),
 );
 
@@ -38,7 +39,9 @@ export function buildSensorUuid(api: API, sensor: SensorConfig): string {
 }
 
 export function sensorRuntimeConfigEqual(a: SensorConfig, b: SensorConfig): boolean {
-    return a.pin === b.pin && (a.invert ?? false) === (b.invert ?? false);
+    return (
+        a.pin === b.pin && (a.invert ?? false) === (b.invert ?? false) && (a.holdSeconds ?? 0) === (b.holdSeconds ?? 0)
+    );
 }
 
 export class PlatformOptions {
