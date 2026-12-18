@@ -78,7 +78,7 @@
         "@semantic-release/npm": "13.2.0",
         "@semantic-release/release-notes-generator": "14.1.1",
         "@types/node": "24.19.1",
-        "@vitest/eslint-plugin": "1.6.27",
+        "@vitest/eslint-plugin": "1.6.28",
         "conventional-changelog-conventionalcommits": "9.3.1",
         "eslint": "10.17.0",
         "globals": "17.13.0",
