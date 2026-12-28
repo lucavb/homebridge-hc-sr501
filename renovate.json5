@@ -18,6 +18,25 @@
     },
     packageRules: [
         {
+            description: 'Release changes to direct runtime dependencies',
+            matchManagers: ['npm'],
+            matchDepTypes: ['dependencies', 'optionalDependencies'],
+            semanticCommitType: 'fix',
+        },
+        {
+            description: 'Group routine runtime updates without delaying security updates',
+            matchManagers: ['npm'],
+            matchDepTypes: ['dependencies', 'optionalDependencies'],
+            matchUpdateTypes: ['minor', 'patch'],
+            matchJsonata: ['isVulnerabilityAlert = true ? false : true'],
+            groupName: 'runtime dependencies',
+        },
+        {
+            matchManagers: ['npm'],
+            matchDepTypes: ['devDependencies'],
+            semanticCommitType: 'chore',
+        },
+        {
             matchUpdateTypes: ['patch'],
             matchCurrentAge: '2 days',
             automerge: true,
